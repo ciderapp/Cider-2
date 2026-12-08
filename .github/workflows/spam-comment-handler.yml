@@ -3,6 +3,18 @@ name: 'Handle Malware Spam Comments'
 on:
   issue_comment:
     types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      since_days:
+        description: 'Only scan comments from the last N days (0 or empty for all)'
+        required: false
+        default: '0'
+        type: string
+      dry_run:
+        description: 'Log matches without minimizing or deleting'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   issues: write
@@ -10,73 +22,106 @@ permissions:
   contents: read
 
 concurrency:
-  group: spam-comment-${{ github.event.comment.id }}
+  group: spam-comment-${{ github.event.comment.id || 'sweep' }}
   cancel-in-progress: false
 
 jobs:
   triage:
-    name: Detect and remove zip malware spam
+    name: Detect and remove malware spam
     runs-on: ubuntu-latest
-    if: contains(github.event.comment.body, '.zip')
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.comment.user.type != 'Bot' &&
+      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.comment.author_association)
     steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Evaluate comment for malware spam
+        id: detect
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { isTrustedAuthor, detectMalwareSpam } = require(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/spam-comment-handler.js`
+            );
+            const comment = context.payload.comment;
+            const trust = isTrustedAuthor(comment);
+            if (trust.trusted) {
+              core.info(`Skipping trusted author: ${trust.reason}.`);
+              core.setOutput('is_spam', 'false');
+              return;
+            }
+
+            const reason = detectMalwareSpam(comment.body || '');
+            if (!reason) {
+              core.info('No malware spam indicators found in comment body; nothing to do.');
+              core.setOutput('is_spam', 'false');
+              return;
+            }
+
+            core.setOutput('is_spam', 'true');
+            core.setOutput('reason', reason);
+
       - uses: jamestrousdale/github-app-jwt-token@0.1.4
         id: gen
+        if: steps.detect.outputs.is_spam == 'true'
         with:
           app-id: '363587'
           private-key: ${{ secrets.APP_KEY }}
 
-      - name: Evaluate comment and remove if spam
+      - name: Remove spam comment
+        if: steps.detect.outputs.is_spam == 'true'
         uses: actions/github-script@v7
+        env:
+          SPAM_REASON: ${{ steps.detect.outputs.reason }}
         with:
           github-token: ${{ steps.gen.outputs.access-token }}
           script: |
-            const comment = context.payload.comment;
-            const author = comment.user?.login || 'unknown';
-            const association = comment.author_association || 'NONE';
-
-            if (comment.user?.type === 'Bot') {
-              core.info(`Skipping bot comment from ${author}.`);
-              return;
-            }
-
-            const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR', 'CONTRIBUTOR']);
-            if (TRUSTED.has(association)) {
-              core.info(`Skipping trusted author ${author} (${association}).`);
-              return;
-            }
-
-            const body = comment.body || '';
-            const ZIP_URL = /https?:\/\/[^\s)\]"'<>]+\.zip\b/i;          // bare or linked URL ending in .zip
-            const ZIP_LINK_TEXT = /\[[^\]]*\.zip\b[^\]]*\]\([^)]+\)/i;   // [something.zip](url)
-            if (!ZIP_URL.test(body) && !ZIP_LINK_TEXT.test(body)) {
-              core.info('No .zip link found in comment body; nothing to do.');
-              return;
-            }
-
-            core.warning(
-              `Zip attachment from untrusted author ${author} (${association}) ` +
-              `on ${comment.html_url} — treating as malware spam.`
+            const { removeSpamComment } = require(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/spam-comment-handler.js`
             );
-
             const { owner, repo } = context.repo;
-
-            try {
-              await github.graphql(
-                `mutation($id: ID!) {
-                   minimizeComment(input: { classifier: SPAM, subjectId: $id }) {
-                     minimizedComment { isMinimized }
-                   }
-                 }`,
-                { id: comment.node_id }
-              );
-              core.info('Comment minimized as SPAM.');
-            } catch (e) {
-              core.warning(`Could not minimize comment: ${e.message}`);
+            const ok = await removeSpamComment({
+              github,
+              core,
+              owner,
+              repo,
+              comment: context.payload.comment,
+              reason: process.env.SPAM_REASON || 'malware spam',
+            });
+            if (!ok) {
+              core.setFailed(`Failed to delete comment ${context.payload.comment.id}.`);
             }
 
-            try {
-              await github.rest.issues.deleteComment({ owner, repo, comment_id: comment.id });
-              core.info(`Deleted comment ${comment.id} from ${author}.`);
-            } catch (e) {
-              core.setFailed(`Failed to delete comment ${comment.id}: ${e.message}`);
-            }
+  sweep:
+    name: Sweep existing issue comments for malware spam
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: jamestrousdale/github-app-jwt-token@0.1.4
+        id: gen
+        if: inputs.dry_run != true
+        with:
+          app-id: '363587'
+          private-key: ${{ secrets.APP_KEY }}
+
+      - name: Scan and clean existing comments
+        uses: actions/github-script@v7
+        env:
+          SINCE_DAYS: ${{ inputs.since_days }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        with:
+          github-token: ${{ steps.gen.outputs.access-token || github.token }}
+          script: |
+            const { sweepRepoComments } = require(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/spam-comment-handler.js`
+            );
+            const sinceDays = Number(process.env.SINCE_DAYS) || 0;
+            const dryRun = process.env.DRY_RUN === 'true';
+            await sweepRepoComments({ github, context, core, sinceDays, dryRun });
