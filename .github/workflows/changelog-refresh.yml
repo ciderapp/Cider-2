@@ -1,0 +1,28 @@
+name: 'Changelog Refresh'
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'changelogs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh-rise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask Rise to sync changelogs
+        env:
+          MANAGEMENT_KEY: ${{ secrets.RISE_MANAGEMENT_KEY }}
+          RISE_URL: ${{ vars.RISE_CHANGELOG_API_URL || 'https://rise.cider.sh' }}
+        run: |
+          if [ -z "$MANAGEMENT_KEY" ]; then
+            echo "RISE_MANAGEMENT_KEY not configured; Rise picks this up on its hourly sync."
+            exit 0
+          fi
+          curl -fsS --retry 3 --retry-delay 10 -X POST "$RISE_URL/api/v1/changelogs/refresh" \
+            -H "Authorization: Bearer $MANAGEMENT_KEY"
