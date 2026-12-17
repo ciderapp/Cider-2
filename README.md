@@ -27,21 +27,14 @@ Cider-2 utilizes a range of technologies to deliver a seamless user experience:
 ## Installation
 
 Cider-2 can be obtained through the following platforms:
-
-- **Itch.io** Visit out page on [itch.io](https://cidercollective.itch.io/cider) where you can purchase Cider-2 for all platforms
-
-- **Microsoft Store (Windows):** Visit the [Microsoft Store page](https://apps.microsoft.com/store/detail/cider-preview/9PL8WPH0QK9M?hl=en-us&gl=us&rtc=1) and follow the instructions to obtain and install Cider-2 for Windows.
-
-- **Donation and Distribution (macOS, Windows, and Linux):** Cider-2 is available to donors through the official Discord server. Donors can access builds for macOS, Windows, and Linux. Join our official Discord server [here](https://discord.com/invite/AppleMusic) for more information.
+- **Taproom** Visit out page on [Taproom](https://taproom.cider.sh) where you can purchase Cider 2+ for all platforms directly from us.
+- **Itch.io** Visit out page on [itch.io](https://cidercollective.itch.io/cider) where you can purchase Cider 2+ for all platforms
 
 *please note that we cannot transfer ownership between accounts, if you buy Cider on the Microsoft Store, we cannot transfer ownership to an itch.io account or vice versa*
 
 ## Main Missing Features Compared to standard Apple Music clients
 
-1. **Lossless**: _Not currently possible in the MusicKit.js library due to there being no ability to decrypt the lossless music. We are working on implementing this with our own implementation of the MusicKit service. But this is still a while off._
-2. **Crossfade**: _Same issue as above, we are limited on audio managing and modifying in MusicKit_
-3. **Smart Playlists**: _This is a limitation of the API. Smart playlists are currently handled in Apple proprietary API which we do not have access to. We are working on our own in-house solution to this, but this is in early stages._
-4. **Shared Playlists**: _Another API limitation, hopefully this will be rectified soon since this is a relatively new feature._
+1. **Lossless**: _Proprietary encryption renders this impossible for the time being without legal issues._
 
 ## FAQ
 
@@ -60,10 +53,6 @@ No, donors are not allowed to distribute the builds of Cider-2. The builds are p
 **4. Will Crossfade be implemented?**
 
 (See above)
-
-**5. Is there going to be an EQ?**
-
-An EQ is very possible in the future as we did have an implementation on Cider-1. However, the audio area of Cider-2 is in a reduced state, so this may be a while.
 
 ## License
 
